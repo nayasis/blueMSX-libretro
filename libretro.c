@@ -7,11 +7,34 @@
 #include <stdint.h>
 #include <ctype.h>
 
+#ifdef _WIN32
+/* MinGW-w64 C++ 호환성을 위한 매크로 정의 - libretro.c를 C++로 컴파일할 때만 적용 */
+#ifdef __cplusplus
+#undef __cdecl
+#define __cdecl
+#undef __stdcall  
+#define __stdcall
+#undef CALLBACK
+#define CALLBACK __stdcall
+#undef WINAPI
+#define WINAPI __stdcall
+#undef NTAPI
+#define NTAPI __stdcall
+#undef __declspec
+#define __declspec(x)
+#endif
+#endif
+
 #include <retro_miscellaneous.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
 
 #include "Properties.h"
 #include "ArchFile.h"
 #include "VideoRender.h"
+#include "FrameBuffer.h"
 #include "AudioMixer.h"
 #include "Casette.h"
 #include "PrinterIO.h"
@@ -32,6 +55,12 @@
 #include "R800.h"
 #include "Src/Utils/SaveState.h"
 #include "DiskOverlay.h"
+#include "SlotManager.h"
+#include "Disk.h"
+
+#ifdef __cplusplus
+}
+#endif
 
 #include "ziphelper.c"
 
@@ -1330,6 +1359,33 @@ bool retro_load_game(const struct retro_game_info *info)
       machineDestroy(machine);
    }
 
+   // Load HDD images after boardSetMachine
+   // Check if there are HDD controllers and load HDD images
+   {
+      int hdIndex;
+      for (hdIndex = FIRST_INTERNAL_HD_INDEX; hdIndex < MAX_HD_COUNT; hdIndex++) {
+         HdType hdType = boardGetHdType(hdIndex);
+         if (hdType != HD_NONE) {
+            // Convert hdIndex to hdId (hdIndex starts from FIRST_INTERNAL_HD_INDEX, hdId starts from 0)
+            int hdId = hdIndex - FIRST_INTERNAL_HD_INDEX;
+            
+            // Check if we have a disk image that should be loaded as HDD
+            // If the loaded file is a .dsk and we have an HDD controller, 
+            // try loading it as HDD Master (drive 0) for the first HDD controller
+            if (hdId == 0 && info && media_type == MEDIA_TYPE_DISK) {
+               // Calculate HDD drive ID: MAX_FDC_COUNT + MAX_DRIVES_PER_HD * hdId + driveNo
+               int hdDriveId = MAX_FDC_COUNT + MAX_DRIVES_PER_HD * hdId + 0; // Master drive
+               if (hdDriveId < MAXDRIVES) {
+                  // Load the disk image as HDD Master
+                  if (log_cb)
+                     log_cb(RETRO_LOG_INFO, "Loading HDD image as Master: %s\n", info->path);
+                  diskChange(hdDriveId, info->path, NULL);
+               }
+            }
+         }
+      }
+   }
+
    boardSetFdcTimingEnable(properties->emulation.enableFdcTiming);
    boardSetY8950Enable(properties->sound.chip.enableY8950);
    boardSetYm2413Enable(properties->sound.chip.enableYM2413);
@@ -1618,9 +1674,9 @@ void retro_run(void)
 
 /* framebuffer */
 
-uint16_t* frameBufferGetLine(FrameBuffer* frameBuffer, int y)
+Pixel* frameBufferGetLine(FrameBuffer* frameBuffer, int y)
 {
-   return (image_buffer + y * image_buffer_current_width);
+   return (Pixel*)(image_buffer + y * image_buffer_current_width);
 }
 
 FrameBuffer* frameBufferGetDrawFrame(void)
@@ -1828,6 +1884,10 @@ bool retro_unserialize(const void *data, size_t size)
 }
 
 /* Core stubs */
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 void frameBufferDataDestroy(FrameBufferData* frameData){}
 void frameBufferSetActive(FrameBufferData* frameData){}
 void frameBufferSetMixMode(FrameBufferMixMode mode, FrameBufferMixMode mask){}
@@ -1835,3 +1895,7 @@ void frameBufferClearDeinterlace(){}
 void frameBufferSetInterlace(FrameBuffer* frameBuffer, int val){}
 void archTrap(UInt8 value){}
 void videoUpdateAll(Video* video, Properties* properties){}
+
+#ifdef __cplusplus
+}
+#endif

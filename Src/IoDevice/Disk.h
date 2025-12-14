@@ -28,6 +28,7 @@
 #ifndef DISK_H
 #define DISK_H
 
+#include <stddef.h>
 #include "MsxTypes.h"
 
 #define MAX_FDC_COUNT            2
@@ -71,6 +72,10 @@ static int diskGetHdDriveId(int hdId, int driveNo) {
 static int diskGetUsbDriveId(int driveId, int driveNo) { 
     return MAX_FDC_COUNT + MAX_DRIVES_PER_HD * driveId + driveNo;
 }
+
+void mountDiskOverlay(int driveId, const char* dskImagePath, size_t sectorSize);
+void writeDiskOverlay(int driveId);
+void unmountDiskOverlay(int driveId);
 
 #endif
 

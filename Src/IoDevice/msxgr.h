@@ -18,7 +18,7 @@
 #define _CMSXGR
 #elif defined(_WIN32) && defined(_XBOX)
 #include <xtl.h>
-#elif defined(_WIN32)
+#elif defined(_WIN32) || defined(HAVE_WIN32_MSX_MANAGER)
 #include <windows.h>
 #endif
 

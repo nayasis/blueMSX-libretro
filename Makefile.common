@@ -187,6 +187,8 @@ SOURCES_C  += $(CORE_DIR)/Src/VideoChips/CRTC6845.c
 SOURCES_C  += $(CORE_DIR)/Src/VideoChips/VDP.c
 SOURCES_C  += $(CORE_DIR)/Src/VideoChips/V9938.c
 SOURCES_C  += $(CORE_DIR)/Src/VideoChips/VideoManager.c
+# FrameBuffer.c는 libretro.c에 필요한 함수들이 구현되어 있으므로 제외
+# SOURCES_C  += $(CORE_DIR)/Src/VideoChips/FrameBuffer.c
 
 SOURCES_C  += $(CORE_DIR)/Src/Z80/R800.c
 SOURCES_C  += $(CORE_DIR)/Src/Z80/R800SaveState.c

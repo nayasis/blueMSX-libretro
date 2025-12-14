@@ -663,11 +663,37 @@ else ifneq (,$(findstring windows_msvc2017,$(platform)))
 # Windows
 else
 	TARGET := $(TARGET_NAME)_libretro.dll
-	CC ?= gcc
-	CC_AS ?= gcc
-	CXX ?= g++
+	CC := x86_64-w64-mingw32-gcc
+	CC_AS := x86_64-w64-mingw32-gcc
+	CXX := x86_64-w64-mingw32-g++
 	SHARED := -shared -static-libgcc -static-libstdc++ -Wl,-no-undefined -Wl,-version-script=link.T
-	LIBS += -lshlwapi
+	PLATFORM_DEFINES += -D_WIN64 -D__MINGW64__ -D__MINGW32__ -D_WIN32 -DWIN32_LEAN_AND_MEAN
+	# MinGW-w64에서 필요한 라이브러리 링크
+	MINGW_PREFIX := $(shell x86_64-w64-mingw32-gcc -dumpmachine 2>/dev/null || echo "x86_64-w64-mingw32")
+	MINGW_LIBDIR := /usr/$(MINGW_PREFIX)/lib
+	MINGW_INCDIR := /usr/$(MINGW_PREFIX)/include
+	ifeq ($(wildcard $(MINGW_LIBDIR)/libshlwapi.a),)
+		# libshlwapi.a가 없으면 다른 경로 시도
+		MINGW_LIBDIR := /usr/lib/$(MINGW_PREFIX)
+		MINGW_INCDIR := /usr/lib/$(MINGW_PREFIX)/include
+	endif
+	# MinGW include 경로 추가
+	INCFLAGS_PLATFORM += -I$(MINGW_INCDIR)
+	# MinGW 라이브러리 경로 추가 (먼저 설정)
+	LDFLAGS += -L$(MINGW_LIBDIR)
+	ifneq ($(wildcard $(MINGW_LIBDIR)/libshlwapi.a),)
+		LIBS += -lshlwapi
+	else
+		# shlwapi를 찾을 수 없으면 경고만 출력하고 계속 진행
+		$(warning Warning: libshlwapi.a not found, skipping shlwapi link)
+	endif
+	# Windows API 링크
+	LIBS += -lmingw32
+	LIBS += -lkernel32 -luser32 -lgdi32 -lwinspool -lcomdlg32 -ladvapi32 -lshell32
+	# MinGW 런타임 라이브러리 (vsprintf 등)
+	LIBS += -lmingwex
+	# 수학 라이브러리 (링크 순서 중요)
+	LIBS += -lm
 	HAVE_WIN32_MSX_MANAGER = 1
 
 endif
@@ -703,6 +729,8 @@ endif
 
 include Makefile.common
 
+# Windows 플랫폼에서 libretro.c를 C++로 컴파일 (SOURCES_C에서 제거하지 않음)
+
 DEFINES := $(PLATFORM_DEFINES) $(COREDEFINES)
 
 CFLAGS   += $(fpic) $(DEFINES)
@@ -727,10 +755,25 @@ else ifneq ($(platform),genode)
 endif
 
 %.o: %.cpp
-	$(CXX) -c $(OBJOUT)$@ $< $(CXXFLAGS) $(INCDIRS)
+	@if [ "$(notdir $<)" = "Moonsound.cpp" ]; then \
+		$(CXX) -c $(OBJOUT)$@ $< $(subst -fno-exceptions,,$(subst -fno-rtti,,$(subst -O2,-O0,$(CXXFLAGS)))) -fexceptions -frtti -O0 -g $(INCDIRS); \
+	else \
+		$(CXX) -c $(OBJOUT)$@ $< $(CXXFLAGS) $(INCDIRS); \
+		fi
+
+# Windows 플랫폼에서 libretro.c를 C++로 컴파일하는 명시적 규칙 (우선순위 높음)
+# MinGW-w64 헤더의 C++ 호환성 문제를 해결하기 위해 -fpermissive와 매크로 정의 사용
+ifeq ($(platform), win)
+$(CORE_DIR)/libretro.o: $(CORE_DIR)/libretro.c
+	$(CXX) -x c++ -c $(OBJOUT)$@ $< $(subst -fno-exceptions,,$(subst -fno-rtti,,$(CXXFLAGS))) -fpermissive -Wno-error -U__cdecl -D__cdecl= -U__declspec -D__declspec\(x\)= -DNTAPI=__stdcall -DWINAPI=__stdcall -DCALLBACK=__stdcall -DNOMINMAX $(INCDIRS)
+endif
 
 %.o: %.c
-	$(CC) -c $(OBJOUT)$@ $< $(CFLAGS) $(INCDIRS)
+	@if [ "$(platform)" = "win" ] && [ "$(notdir $<)" = "libretro.c" ]; then \
+		$(CXX) -c $(OBJOUT)$@ $< $(CXXFLAGS) $(INCDIRS); \
+	else \
+		$(CC) -c $(OBJOUT)$@ $< $(CFLAGS) $(INCDIRS); \
+	fi
 
 %.o: %.S
 	$(CC_AS) -c $(OBJOUT)$@ $< $(CFLAGS) $(INCDIRS)
